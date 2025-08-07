@@ -1,17 +1,18 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey
-from app.core.database import Base
+from dataclasses import dataclass
 
+@dataclass
+class User:
+    id: int
+    login: str
+    password: str
+    firstname: str
+    lastname: str
+    level_id: int
+    role_id: int
+    group_id: int
+    priority_id: int
+    active: bool
 
-class UserTas(Base):
-    __tablename__ = "user"
-
-    id = Column(Integer, primary_key=True, index=True)
-    login = Column(String, nullable=False)
-    password = Column(String, nullable=False)
-    firstname = Column(String, nullable=False)
-    lastname = Column(String, nullable=False)
-    level_id = Column(Integer, ForeignKey("level.id", ondelete="CASCADE"), nullable=False)
-    role_id = Column(Integer, ForeignKey("roles.id", ondelete="CASCADE"), nullable=False)
-    group_id = Column(Integer, ForeignKey("user_group.id", ondelete="CASCADE"), nullable=False)
-    priority_id = Column(Integer, ForeignKey("priority.id"), nullable=False)
-    active = Column(Boolean, nullable=False)
+    @classmethod
+    def from_record(cls, record):
+        return cls(**dict(record))

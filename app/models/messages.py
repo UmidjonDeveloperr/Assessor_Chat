@@ -1,12 +1,16 @@
-from sqlalchemy import Column, Integer, ForeignKey, String, DateTime, func
-from app.core.database import Base
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Optional
+import asyncpg
 
+@dataclass
+class Message:
+    id: int
+    conversation_id: int
+    sender_id: int
+    content: Optional[str]
+    created_at: datetime
 
-class Message(Base):
-    __tablename__ = 'messages'
-    
-    id = Column(Integer, primary_key=True, index=True)
-    conversation_id = Column(Integer, ForeignKey('conversations.id'))
-    sender_id = Column(Integer, ForeignKey('User.id'))
-    content = Column(String, nullable=True)
-    created_at = Column(DateTime, server_default=func.now())
+    @classmethod
+    def from_record(cls, record: asyncpg.Record) -> "Message":
+        return cls(**dict(record))

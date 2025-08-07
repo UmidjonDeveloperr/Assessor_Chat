@@ -1,47 +1,66 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey
-from app.core.database import Base
+from dataclasses import dataclass
+import asyncpg
 
-class Level(Base):
-    __tablename__ = "level"
+@dataclass
+class Level:
+    id: int
+    name: str
+    status: bool
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    status = Column(Boolean, nullable=False)
+    @classmethod
+    def from_record(cls, record: asyncpg.Record) -> "Level":
+        return cls(**dict(record))
 
-class Role(Base):
-    __tablename__ = "roles"
 
-    id = Column(Integer, primary_key=True, index=True)
-    role = Column(String, nullable=False)
-    name = Column(String, nullable=False)
+@dataclass
+class Role:
+    id: int
+    role: str
+    name: str
 
-class UserGroup(Base):
-    __tablename__ = "user_group"
+    @classmethod
+    def from_record(cls, record: asyncpg.Record) -> "Role":
+        return cls(**dict(record))
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    description = Column(String, nullable=False)
-    parent_id = Column(Integer, nullable=False)
-    group_id = Column(Integer, nullable=False)
 
-class Priority(Base):
-    __tablename__ = "priority"
+@dataclass
+class UserGroup:
+    id: int
+    name: str
+    description: str
+    parent_id: int
+    group_id: int
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    description = Column(String, nullable=False)
-    priority_order = Column(Integer, nullable=False)
+    @classmethod
+    def from_record(cls, record: asyncpg.Record) -> "UserGroup":
+        return cls(**dict(record))
 
-class User(Base):
-    __tablename__ = "User"
 
-    id = Column(Integer, primary_key=True, index=True)
-    login = Column(String, nullable=False)
-    password = Column(String, nullable=False)
-    firstname = Column(String, nullable=False)
-    lastname = Column(String, nullable=False)
-    level_id = Column(Integer, ForeignKey("level.id", ondelete="CASCADE"), nullable=False)
-    role_id = Column(Integer, nullable=False)
-    group_id = Column(Integer, nullable=False)
-    priority_id = Column(Integer, nullable=False)
-    active = Column(Boolean, nullable=False)
+@dataclass
+class Priority:
+    id: int
+    name: str
+    description: str
+    priority_order: int
+
+    @classmethod
+    def from_record(cls, record: asyncpg.Record) -> "Priority":
+        return cls(**dict(record))
+
+
+@dataclass
+class User:
+    id: int
+    login: str
+    password: str
+    firstname: str
+    lastname: str
+    level_id: int
+    role_id: int
+    group_id: int
+    priority_id: int
+    active: bool
+
+    @classmethod
+    def from_record(cls, record: asyncpg.Record) -> "User":
+        return cls(**dict(record))

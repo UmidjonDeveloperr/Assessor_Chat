@@ -1,12 +1,14 @@
-from sqlalchemy import DateTime
-from sqlalchemy import Column, Integer, ForeignKey, func
-from app.core.database import Base
+from dataclasses import dataclass
+from datetime import datetime
+import asyncpg
 
+@dataclass
+class ConversationParticipant:
+    id: int
+    conversation_id: int
+    user_id: int
+    created_at: datetime
 
-class ConversationParticipant(Base):
-    __tablename__ = "conversation_participants"
-
-    id = Column(Integer, primary_key=True, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id", ondelete="CASCADE"))
-    user_id = Column(Integer, ForeignKey("User.id", ondelete="CASCADE"))
-    created_at = Column(DateTime, server_default=func.now())
+    @classmethod
+    def from_record(cls, record: asyncpg.Record) -> "ConversationParticipant":
+        return cls(**dict(record))

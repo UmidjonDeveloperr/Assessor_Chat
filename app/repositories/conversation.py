@@ -1,49 +1,68 @@
-from sqlalchemy import text, select
-from sqlalchemy.ext.asyncio import AsyncSession
-from app.models.conversation import Conversation
-from app.models.conversation_participants import ConversationParticipant
+from app.db.db_service import DBService
 
 
-async def create_conversation(name: str, is_group: bool, db: AsyncSession):
-    conversation = Conversation(name=name, is_group=is_group)
-    db.add(conversation)
-    await db.commit()
-    await db.refresh(conversation)
+async def create_conversation(name: str, is_group: bool, db: DBService):
+    query = '''INSERT INTO conversations(name, is_group) VALUES($1, $2) RETURNING *;'''
+    result = await db.insert(query, name, is_group)
+    conversation = {
+        'id': result['id'],
+        'name': result['name'],
+        'is_group': result['is_group'],
+        'created_at': result['created_at']
+    }
     return conversation
 
-async def get_groups(db: AsyncSession):
-    result = await db.execute(select(Conversation).filter_by(is_group=True))
-    groups = result.scalars().all()
+
+async def get_groups(db: DBService):
+    query = '''SELECT * FROM conversations WHERE is_group = $1;'''
+    results = await db.select_all(query, True)
+    groups = [
+        {
+            'id': result['id'],
+            'name': result['name'],
+            'is_group': result['is_group'],
+            'created_at': result['created_at']
+        } for result in results
+    ]
     return groups
 
-async def get_conversation(user_id: int, friend_id: int, db: AsyncSession):
-    sql = text(
-        '''
+
+async def get_conversation(user_id: int, friend_id: int, db: DBService):
+    sql = '''
         select c.id, is_group, name, c.created_at from conversations c
-        join conversation_participants p1 on c.id = p1.conversation_id and p1.user_id = :user_id
-        join conversation_participants p2 on c.id = p2.conversation_id and p2.user_id = :friend_id
+        join conversation_participants p1 on c.id = p1.conversation_id and p1.user_id = $1
+        join conversation_participants p2 on c.id = p2.conversation_id and p2.user_id = $2
         where c.is_group = false
         limit 1
         '''
-    )
-    result = await db.execute(sql, {"user_id": user_id, "friend_id": friend_id})
-    conversation = result.fetchone()
+    result = await db.select(sql, user_id, friend_id)
+
+    if not result:
+        return None
+
+    conversation = {
+            'id': result['id'],
+            'name': result['name'],
+            'is_group': result['is_group'],
+            'created_at': result['created_at']
+        }
     return conversation
 
-async def insert_conversation_by_user_id(user_id: int, friend_id: int, db: AsyncSession):
-    conversation = Conversation(is_group=False)
-    db.add(conversation)
-    await db.commit()
-    await db.refresh(conversation)
 
-    user = ConversationParticipant(conversation_id=conversation.id, user_id=user_id)
-    db.add(user)
-    await db.commit()
-    await db.refresh(user)
+async def insert_conversation_by_user_id(user_id: int, friend_id: int, db: DBService):
+    query = '''INSERT INTO conversations(is_group) VALUES($1) RETURNING *;'''
+    result = await db.insert(query, False)
+    conversation = {
+        'id': result['id'],
+        'name': result['name'],
+        'is_group': result['is_group'],
+        'created_at': result['created_at']
+    }
 
-    friend = ConversationParticipant(conversation_id=conversation.id, user_id=friend_id)
-    db.add(friend)
-    await db.commit()
-    await db.refresh(friend)
+    query1 = '''INSERT INTO conversation_participants(conversation_id, user_id) VALUES($1, $2) RETURNING *;'''
+    await db.insert(query1, conversation['id'], user_id)
+
+    query2 = '''INSERT INTO conversation_participants(conversation_id, user_id) VALUES($1, $2) RETURNING *;'''
+    await db.insert(query2, conversation['id'], friend_id)
 
     return conversation
