@@ -33,6 +33,7 @@ class UserCreateResponse(BaseModel):
     # group_id: int
     # priority_id: int
     active: bool
+    conversation_id: int | None = None
 
     class Config:
         from_attributes = True

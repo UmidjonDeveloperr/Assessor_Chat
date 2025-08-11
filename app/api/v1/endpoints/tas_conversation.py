@@ -1,8 +1,11 @@
 import asyncio
 import json
+import time
 from typing import List
+from dateutil import parser
 from fastapi import APIRouter, HTTPException, Form, UploadFile, File
 from fastapi.params import Depends
+from starlette import status
 from starlette.responses import Response
 from starlette.websockets import WebSocket, WebSocketDisconnect
 from app.api.v1.schemas.conversation import ConversationRead, ConversationCreateResponse
@@ -13,9 +16,12 @@ from app.core.database import get_db
 from app.db.db_service import DBService
 from app.models.attachments import Attachment
 from app.models.file_metadata import FileMetadata
-from app.repositories.attachments import insert_attachment, download_attachment_by_id, insert_file_metadata, get_file_metadatas
-from app.repositories.conversation import get_conversation, insert_conversation_by_user_id, create_conversation, get_groups
-from app.repositories.message import insert_messages, retrieve_all_messages
+from app.repositories.attachments import insert_attachment, download_attachment_by_id, insert_file_metadata, \
+    get_file_metadatas
+from app.repositories.conversation import get_conversation, insert_conversation_by_user_id, create_conversation, \
+    get_groups
+from app.repositories.message import insert_messages, retrieve_all_readed_messages, retrieve_all_not_readed_messages, \
+    set_is_read_true, retrieve_unreaded_user_messages_count
 from app.repositories.user import get_user_by_login, insert_user, get_users
 
 tas_conversation_router = APIRouter(tags=["chat"])
@@ -41,7 +47,6 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
-counter = 0
 
 @tas_conversation_router.websocket("/ws/{conversation_id}/{user_id}")
 async def ws_conversation(websocket: WebSocket, conversation_id:int, user_id: int, db: DBService = Depends(get_db)):
@@ -52,15 +57,13 @@ async def ws_conversation(websocket: WebSocket, conversation_id:int, user_id: in
 
             try:
                 data = json.loads(message)
+                print(f"data received: {data}")
                 if data["type"] == "message":
                     try:
                         await insert_messages(db, conversation_id, user_id, data["message"]["content"])
+                        #data["message"]["id"] = message_info["id"]
                     except RuntimeError as e:
                         print(f"[User {user_id}] Error inserting message: {e}")
-                    global counter
-                    counter += 1
-                    print(f"[User {user_id}] Message received: {counter}")
-                    print(f"message saved: {data['message']['content']}")
                     await manager.send_message(
                         conversation_id,
                         user_id,
@@ -88,6 +91,19 @@ async def ws_conversation(websocket: WebSocket, conversation_id:int, user_id: in
                         json.dumps({
                             "type": "file",
                             "message": data["message"],
+                        })
+                    )
+                elif data["type"] == "mark_as_read":
+                    print(f"message: {data['last_seen_date']}")
+                    iso_dt = parser.isoparse(data["last_seen_date"])
+                    naive_dt = iso_dt.replace(tzinfo=None)
+                    await set_is_read_true(db, naive_dt)
+                    await manager.send_message(
+                        conversation_id,
+                        user_id,
+                        json.dumps({
+                            "type": "messages_read",
+                            "last_seen_date": data["last_seen_date"],
                         })
                     )
             except json.JSONDecodeError:
@@ -120,8 +136,8 @@ async def get_me(login: str, password: str, db: DBService = Depends(get_db)):
     return user
 
 @tas_conversation_router.get("/friends", response_model=List[UserCreateResponse])
-async def get_friends(db: DBService = Depends(get_db)):
-    users = await get_users(db)
+async def get_friends(user_id: int, db: DBService = Depends(get_db)):
+    users = await get_users(db, user_id)
 
     if not users:
         raise HTTPException(status_code=404, detail="User not found")
@@ -139,23 +155,6 @@ async def get_conversation_by_user_id(user_id: int, friend_id: int, db: DBServic
         conversation_data = await insert_conversation_by_user_id(user_id, friend_id, db)
         return conversation_data
     return conversation
-
-# @tas_conversation_router.post("/attachment", response_model=AttachmentReadResponse)
-# async def insert_new_attachment(
-#         message_id: int = Form(...),
-#         description: str = Form(None),
-#         file: UploadFile = File(...),
-#         db:AsyncSession = Depends(get_db)
-# ):
-#     file_data = await file.read()
-#     file_type = file.content_type
-#     attachment = Attachment(
-#         message_id=message_id,
-#         description=description,
-#         file=file_data,
-#         file_type=file_type
-#     )
-#     return await insert_attachment(attachment, db)
 
 @tas_conversation_router.get("/attachments/{attachment_id}/download")
 async def download_attachment(attachment_id: int, db: DBService = Depends(get_db)):
@@ -207,6 +206,51 @@ async def get_all_file_metadata(db: DBService = Depends(get_db)):
         raise HTTPException(status_code=404, detail="No file metadata found")
     return file_metadatas
 
-@tas_conversation_router.post("/all-messages", response_model=List[AllMessagesResponse])
+@tas_conversation_router.post("/all-messages")
 async def get_all_messages(conversation_id: int, page: int = 1, db: DBService = Depends(get_db)):
-    return await retrieve_all_messages(db, conversation_id, page)
+    readed_messages = await retrieve_all_readed_messages(db, conversation_id, page)
+
+    not_readed_messages = await retrieve_all_not_readed_messages(db, conversation_id, page)
+
+    if not_readed_messages:
+        result = {
+            'readed_messages': readed_messages,
+            'not_readed_messages': not_readed_messages
+        }
+        return result
+
+    if not readed_messages:
+        raise HTTPException(status_code=404, detail="No messages found")
+
+    result = {
+        'readed_messages': readed_messages,
+        'not_readed_messages': None
+    }
+    return result
+
+@tas_conversation_router.get("/readed-messages", response_model=List[AllMessagesResponse])
+async def get_all_readed_messages(conversation_id: int, page: int = 1, db: DBService = Depends(get_db)):
+    result = await retrieve_all_readed_messages(db, conversation_id, page)
+    if not result:
+        raise HTTPException(status_code=404, detail="No readed messages found")
+    return result
+
+@tas_conversation_router.get("/not_readed-messages", response_model=List[AllMessagesResponse])
+async def get_all_not_readed_messages(conversation_id: int, page: int = 1, db: DBService = Depends(get_db)):
+    result = await retrieve_all_not_readed_messages(db, conversation_id, page)
+    if not result:
+        raise HTTPException(status_code=404, detail="No not readed messages found")
+    return result
+
+@tas_conversation_router.post("/unreaded-user-messages")
+async def get_user_unreaded_messages_count(user_id: int, db: DBService = Depends(get_db)):
+    timeout = 30
+    start_time = time.time()
+
+    while time.time() - start_time < timeout:
+        unreaded_messages = await retrieve_unreaded_user_messages_count(db, user_id)
+        if unreaded_messages:
+            return unreaded_messages
+        await asyncio.sleep(2)
+
+    return Response(status_code=status.HTTP_304_NOT_MODIFIED)

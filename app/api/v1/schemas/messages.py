@@ -1,5 +1,4 @@
 from datetime import datetime
-
 from pydantic import BaseModel
 
 
@@ -14,4 +13,5 @@ class AllMessagesResponse(BaseModel):
     file_type: str | None
     description: str | None
     file_size: int | None
+    is_read: bool
     created_at: datetime
